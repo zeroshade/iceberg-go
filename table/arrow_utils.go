@@ -471,7 +471,7 @@ func ArrowTypeToIceberg(dt arrow.DataType, downcastNsTimestamp bool) (iceberg.Ty
 		return nil, err
 	}
 
-	return out.Type.(*iceberg.StructType).Field(0).Type, nil
+	return out.Type.(iceberg.StructType).Field(0).Type, nil
 }
 
 func ArrowSchemaToIceberg(sc *arrow.Schema, downcastNsTimestamp bool, nameMapping iceberg.NameMapping) (*iceberg.Schema, error) {
@@ -516,7 +516,7 @@ func ArrowSchemaToIcebergWithOptions(sc *arrow.Schema, opts ArrowToIcebergOption
 			return nil, err
 		}
 
-		return iceberg.NewSchema(0, out.Type.(*iceberg.StructType).Fields()...), nil
+		return iceberg.NewSchema(0, out.Type.(iceberg.StructType).Fields()...), nil
 	case opts.NameMapping != nil:
 		schemaWithoutIDs, err := arrowToSchemaWithoutIDs(sc, opts.DowncastNsTimestamp)
 		if err != nil {
@@ -548,7 +548,7 @@ func arrowToSchemaWithoutIDs(sc *arrow.Schema, downcastNsTimestamp bool) (*icebe
 		return nil, err
 	}
 
-	schemaWithoutIDs := iceberg.NewSchema(0, withoutIDs.Type.(*iceberg.StructType).Fields()...)
+	schemaWithoutIDs := iceberg.NewSchema(0, withoutIDs.Type.(iceberg.StructType).Fields()...)
 
 	return schemaWithoutIDs, nil
 }
@@ -879,7 +879,7 @@ func (a arrowAccessor) FieldPartner(partnerStruct arrow.Array, fieldID int, _ st
 		return nil
 	}
 
-	field, ok := a.fileSchema.FindFieldByIDRef(fieldID, internal.SchemaRef{})
+	field, ok := a.fileSchema.FindFieldByID(fieldID)
 	if !ok {
 		return nil
 	}
@@ -1092,7 +1092,7 @@ func (a *arrowProjectionVisitor) typeToArrowType(t iceberg.Type) arrow.DataType 
 }
 
 func (a *arrowProjectionVisitor) castIfNeeded(field iceberg.NestedField, vals arrow.Array) arrow.Array {
-	fileField, ok := a.fileSchema.FindFieldByIDRef(field.ID, internal.SchemaRef{})
+	fileField, ok := a.fileSchema.FindFieldByID(field.ID)
 	if !ok {
 		panic(fmt.Errorf("could not find field id %d in schema", field.ID))
 	}
@@ -1635,7 +1635,7 @@ func checkFieldNulls(field iceberg.NestedField, arr arrow.Array, valid []bool, p
 	}
 
 	switch typ := field.Type.(type) {
-	case *iceberg.StructType:
+	case iceberg.StructType:
 		st, ok := arr.(*array.Struct)
 		if !ok {
 			return nil
@@ -1652,7 +1652,7 @@ func checkFieldNulls(field iceberg.NestedField, arr arrow.Array, valid []bool, p
 				return err
 			}
 		}
-	case *iceberg.ListType:
+	case iceberg.ListType:
 		list, ok := arr.(array.ListLike)
 		if !ok {
 			return nil
@@ -1664,7 +1664,7 @@ func checkFieldNulls(field iceberg.NestedField, arr arrow.Array, valid []bool, p
 		elemValid := listElementsValid(list, elems.Len(), valid)
 
 		return checkFieldNulls(typ.ElementField(), elems, elemValid, path+".element")
-	case *iceberg.MapType:
+	case iceberg.MapType:
 		m, ok := arr.(*array.Map)
 		if !ok {
 			return nil
@@ -1792,22 +1792,22 @@ func (sc *schemaCompatVisitor) isFieldCompat(lhs iceberg.NestedField) bool {
 	// we only check that parent node is also of the same type
 	// we check the type of the child nodes as we traverse them later
 	switch lhs.Type.(type) {
-	case *iceberg.StructType:
-		if rhs, ok := rhs.Type.(*iceberg.StructType); ok {
+	case iceberg.StructType:
+		if rhs, ok := rhs.Type.(iceberg.StructType); ok {
 			sc.errorData = append(sc.errorData,
 				[]string{"✅", lhs.String(), rhs.String()})
 
 			return true
 		}
-	case *iceberg.ListType:
-		if rhs, ok := rhs.Type.(*iceberg.ListType); ok {
+	case iceberg.ListType:
+		if rhs, ok := rhs.Type.(iceberg.ListType); ok {
 			sc.errorData = append(sc.errorData,
 				[]string{"✅", lhs.String(), rhs.String()})
 
 			return true
 		}
-	case *iceberg.MapType:
-		if rhs, ok := rhs.Type.(*iceberg.MapType); ok {
+	case iceberg.MapType:
+		if rhs, ok := rhs.Type.(iceberg.MapType); ok {
 			sc.errorData = append(sc.errorData,
 				[]string{"✅", lhs.String(), rhs.String()})
 
@@ -1954,16 +1954,16 @@ func (a *arrowStatsCollector) variantCollector() (tblutils.StatisticsCollector, 
 
 func statsPlanFieldCount(field iceberg.NestedField) int {
 	switch typ := field.Type.(type) {
-	case *iceberg.StructType:
+	case iceberg.StructType:
 		count := 0
 		for _, nestedField := range typ.Fields() {
 			count += statsPlanFieldCount(nestedField)
 		}
 
 		return count
-	case *iceberg.ListType:
+	case iceberg.ListType:
 		return statsPlanFieldCount(typ.ElementField())
-	case *iceberg.MapType:
+	case iceberg.MapType:
 		return statsPlanFieldCount(typ.KeyField()) + statsPlanFieldCount(typ.ValueField())
 	default:
 		return 1
@@ -1972,13 +1972,13 @@ func statsPlanFieldCount(field iceberg.NestedField) int {
 
 func collectStatsPlanField(visitor *arrowStatsCollector, result map[int]tblutils.StatisticsCollector, field iceberg.NestedField, isNested bool) {
 	switch typ := field.Type.(type) {
-	case *iceberg.StructType:
+	case iceberg.StructType:
 		for _, nestedField := range typ.Fields() {
 			collectStatsPlanField(visitor, result, nestedField, true)
 		}
-	case *iceberg.ListType:
+	case iceberg.ListType:
 		collectStatsPlanField(visitor, result, typ.ElementField(), true)
-	case *iceberg.MapType:
+	case iceberg.MapType:
 		collectStatsPlanField(visitor, result, typ.KeyField(), true)
 		collectStatsPlanField(visitor, result, typ.ValueField(), true)
 	case iceberg.VariantType:
@@ -2053,7 +2053,7 @@ func computeStatsPlan(sc *iceberg.Schema, props iceberg.Properties) (result map[
 		columnModeErrors: columnModeErrors,
 	}
 
-	fields := sc.FieldsRef(internal.SchemaRef{})
+	fields := sc.Fields()
 	resultCount := 0
 	for _, field := range fields {
 		resultCount += statsPlanFieldCount(field)
